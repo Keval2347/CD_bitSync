@@ -1,32 +1,15 @@
-# React + TypeScript + Vite
+# TerraMargin (`CD_bitSync`)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+AI-Assisted Geospatial Pre-Acquisition Intelligence & Financial Feasibility Platform for Indian real estate developers, builders, and civil contractors (Ahmedabad, Gujarat) — built for the CodeDecoders hackathon (`CD_bitSync`).
 
-Currently, two official plugins are available:
+## Key Capabilities
+- **Full-Screen Interactive Map**: Leaflet + OpenStreetMap / Esri Satellite toggle, real OSM building-density heatmaps, Copernicus DEM low-elevation drainage zones, and 50 real road-bounded candidate parcels across **Shela**, **South Bopal**, **Sanand**, and **Dholera**.
+- **Custom Plot Drawing**: Draw any freeform polygon or circle with real geodesic `sq. yd` calculation via `@turf/turf`.
+- **MarginGuard Feasibility Engine**: Deterministic Indian real estate math (`1 sq. yd = 9 sq. ft`, SBUA loading factor, FSI, Target Profit Margin, Max Viable Land Price, and 3-scenario stress test).
+- **Plot Comparison & Print Brief**: Side-by-side 2-plot comparison modal and print-ready brief.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+## Local Development
+```bash
+npm install
+npm run dev
 ```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
