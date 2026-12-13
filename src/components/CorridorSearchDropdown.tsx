@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, MapPin, Search, X } from 'lucide-react';
-import { AHMEDABAD_CORRIDORS } from '../data/ahmedabadCorridors';
-import type { CorridorId } from '../types/terramargin';
+import type { CorridorId, CorridorPreset } from '../types/terramargin';
 
 interface CorridorSearchDropdownProps {
+  corridors: CorridorPreset[];
   selectedCorridorId: CorridorId;
   selectedParcelId: string;
   isCustomSelected: boolean;
@@ -12,6 +12,7 @@ interface CorridorSearchDropdownProps {
 }
 
 export const CorridorSearchDropdown: React.FC<CorridorSearchDropdownProps> = ({
+  corridors,
   selectedCorridorId,
   selectedParcelId,
   isCustomSelected,
@@ -24,8 +25,8 @@ export const CorridorSearchDropdown: React.FC<CorridorSearchDropdownProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const activeCorridor = useMemo(
-    () => AHMEDABAD_CORRIDORS.find((c) => c.id === selectedCorridorId) ?? AHMEDABAD_CORRIDORS[0],
-    [selectedCorridorId]
+    () => corridors.find((c) => c.id === selectedCorridorId) ?? corridors[0],
+    [corridors, selectedCorridorId]
   );
 
   // Close on outside click
@@ -43,20 +44,20 @@ export const CorridorSearchDropdown: React.FC<CorridorSearchDropdownProps> = ({
   const q = query.trim().toLowerCase();
 
   const filteredCorridors = useMemo(() => {
-    if (!q) return AHMEDABAD_CORRIDORS;
-    return AHMEDABAD_CORRIDORS.filter(
+    if (!q) return corridors;
+    return corridors.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.parcels.some((p) => p.name.toLowerCase().includes(q))
     );
-  }, [q]);
+  }, [corridors, q]);
 
   const matchingParcels = useMemo(() => {
     if (!q) return [];
-    return AHMEDABAD_CORRIDORS.flatMap((c) => c.parcels).filter((p) =>
+    return corridors.flatMap((c) => c.parcels).filter((p) =>
       p.name.toLowerCase().includes(q)
     );
-  }, [q]);
+  }, [corridors, q]);
 
   const displayLabel = isCustomSelected
     ? 'Custom Plot'

@@ -1,11 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Check, Circle as CircleIcon, Pentagon, RotateCcw, Undo2 } from 'lucide-react';
-import {
-  CORRIDOR_HEAT_POINTS,
-  CORRIDOR_LOW_ELEV_POINTS,
-  CORRIDOR_WATER_FEATURES,
-} from '../data/realOsmLayers';
+import type { WaterFeature } from '../data/realOsmLayers';
 import type {
   CorridorId,
   InfraPOI,
@@ -18,6 +14,12 @@ import { computeScenario } from '../utils/marginguard';
 import { formatINR, formatIndianNumber } from '../utils/formatters';
 
 export type DrawShapeMode = 'polygon' | 'circle';
+
+interface RealOsmLayersBundle {
+  CORRIDOR_HEAT_POINTS: Record<CorridorId, [number, number, number][]>;
+  CORRIDOR_LOW_ELEV_POINTS: Record<CorridorId, [number, number, number][]>;
+  CORRIDOR_WATER_FEATURES: Record<CorridorId, WaterFeature[]>;
+}
 
 interface MapViewportProps {
   corridorId: CorridorId;
@@ -54,32 +56,94 @@ const POI_COLORS: Record<InfraPOI['category'], string> = {
   water: '#0284C7',
 };
 
-function getVerdictStyle(verdict: 'GO' | 'NEGOTIATE' | 'NO-GO', isSelected: boolean) {
-  if (verdict === 'GO') {
-    return {
-      color: '#166534',
-      fillColor: '#86EFAC',
-      fillOpacity: isSelected ? 0.55 : 0.35,
-      weight: isSelected ? 3.5 : 2,
-      label: 'Top Pick — GO',
-    };
-  }
-  if (verdict === 'NEGOTIATE') {
-    return {
-      color: '#D97706',
-      fillColor: '#FDE68A',
-      fillOpacity: isSelected ? 0.55 : 0.35,
-      weight: isSelected ? 3.5 : 2,
-      label: 'Negotiate Price',
-    };
-  }
-  return {
+const VERDICT_PALETTE = {
+  GO: {
+    color: '#166534',
+    fillColor: '#86EFAC',
+    label: 'Top Pick — GO',
+  },
+  NEGOTIATE: {
+    color: '#D97706',
+    fillColor: '#FDE68A',
+    label: 'Negotiate Price',
+  },
+  'NO-GO': {
     color: '#DC2626',
     fillColor: '#FECACA',
+    label: 'High Risk / Overpriced',
+  },
+} as const;
+
+function getVerdictStyle(verdict: 'GO' | 'NEGOTIATE' | 'NO-GO', isSelected: boolean) {
+  const palette = VERDICT_PALETTE[verdict];
+  return {
+    color: palette.color,
+    fillColor: palette.fillColor,
     fillOpacity: isSelected ? 0.55 : 0.35,
     weight: isSelected ? 3.5 : 2,
-    label: 'High Risk / Overpriced',
+    label: palette.label,
   };
+}
+
+function buildParcelTooltipNode(params: {
+  title: string;
+  subtitle: string;
+  verdictLabel?: string;
+  verdictColor?: string;
+  safeMaxText?: string;
+}): HTMLElement {
+  const root = document.createElement('div');
+  root.style.fontSize = '11px';
+  root.style.lineHeight = '1.4';
+  root.style.minWidth = '170px';
+
+  const titleEl = document.createElement('div');
+  titleEl.style.fontWeight = '700';
+  titleEl.style.color = '#18181B';
+  titleEl.textContent = params.title;
+  root.appendChild(titleEl);
+
+  const subEl = document.createElement('div');
+  subEl.style.color = '#64625D';
+  subEl.textContent = params.subtitle;
+  root.appendChild(subEl);
+
+  if (params.verdictLabel && params.verdictColor) {
+    const verdictEl = document.createElement('div');
+    verdictEl.style.marginTop = '3px';
+    verdictEl.style.fontWeight = '700';
+    verdictEl.style.color = params.verdictColor;
+    verdictEl.textContent = params.verdictLabel;
+    root.appendChild(verdictEl);
+  }
+
+  if (params.safeMaxText) {
+    const maxEl = document.createElement('div');
+    maxEl.style.color = '#18181B';
+    maxEl.textContent = 'Safe Max: ';
+    const strong = document.createElement('b');
+    strong.textContent = params.safeMaxText;
+    maxEl.appendChild(strong);
+    root.appendChild(maxEl);
+  }
+
+  return root;
+}
+
+function buildPoiTooltipNode(name: string, distanceKm: number): HTMLElement {
+  const root = document.createElement('div');
+  root.style.fontSize = '11px';
+  const strong = document.createElement('strong');
+  strong.textContent = name;
+  root.appendChild(strong);
+  root.appendChild(document.createTextNode(` (${distanceKm.toFixed(2)} km)`));
+  return root;
+}
+
+function buildSimpleTextNode(text: string): HTMLElement {
+  const span = document.createElement('span');
+  span.textContent = text;
+  return span;
 }
 
 export const MapViewport: React.FC<MapViewportProps> = ({
@@ -117,10 +181,28 @@ export const MapViewport: React.FC<MapViewportProps> = ({
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
   const drawGroupRef = useRef<L.LayerGroup | null>(null);
 
+  const [osmLayers, setOsmLayers] = useState<RealOsmLayersBundle | null>(null);
+
   const isDrawingRef = useRef(isDrawing);
   const onMapClickForDrawRef = useRef(onMapClickForDraw);
   const onSelectParcelRef = useRef(onSelectParcel);
   const [centerLat, centerLng] = center;
+
+  useEffect(() => {
+    let cancelled = false;
+    void import('../data/realOsmLayers').then((mod) => {
+      if (!cancelled) {
+        setOsmLayers({
+          CORRIDOR_HEAT_POINTS: mod.CORRIDOR_HEAT_POINTS,
+          CORRIDOR_LOW_ELEV_POINTS: mod.CORRIDOR_LOW_ELEV_POINTS,
+          CORRIDOR_WATER_FEATURES: mod.CORRIDOR_WATER_FEATURES,
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     isDrawingRef.current = isDrawing;
@@ -141,14 +223,15 @@ export const MapViewport: React.FC<MapViewportProps> = ({
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
     const street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19,
     });
 
     const satellite = L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       {
-        attribution: 'Tiles &copy; Esri',
+        attribution:
+          'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community',
         maxZoom: 19,
       }
     );
@@ -229,15 +312,15 @@ export const MapViewport: React.FC<MapViewportProps> = ({
     const heat = growthHeatRef.current;
     if (!map || !heat) return;
 
-    const pts = CORRIDOR_HEAT_POINTS[corridorId] ?? [];
+    const pts = osmLayers?.CORRIDOR_HEAT_POINTS[corridorId] ?? [];
     heat.setPoints(pts);
 
-    if (showDynamicWorld) {
+    if (showDynamicWorld && pts.length > 0) {
       if (!map.hasLayer(heat)) heat.addTo(map);
     } else if (map.hasLayer(heat)) {
       map.removeLayer(heat);
     }
-  }, [corridorId, showDynamicWorld]);
+  }, [corridorId, showDynamicWorld, osmLayers]);
 
   // Toggle Real Copernicus DEM Low-Elevation Drainage Heatmap
   useEffect(() => {
@@ -245,15 +328,15 @@ export const MapViewport: React.FC<MapViewportProps> = ({
     const drain = drainageHeatRef.current;
     if (!map || !drain) return;
 
-    const pts = CORRIDOR_LOW_ELEV_POINTS[corridorId] ?? [];
+    const pts = osmLayers?.CORRIDOR_LOW_ELEV_POINTS[corridorId] ?? [];
     drain.setPoints(pts);
 
-    if (showTerrainZone) {
+    if (showTerrainZone && pts.length > 0) {
       if (!map.hasLayer(drain)) drain.addTo(map);
     } else if (map.hasLayer(drain)) {
       map.removeLayer(drain);
     }
-  }, [corridorId, showTerrainZone]);
+  }, [corridorId, showTerrainZone, osmLayers]);
 
   // Cursor style when drawing
   useEffect(() => {
@@ -276,8 +359,8 @@ export const MapViewport: React.FC<MapViewportProps> = ({
     group.clearLayers();
 
     // Real OSM water bodies & canals when Drainage Zones is active
-    if (showTerrainZone) {
-      const waters = CORRIDOR_WATER_FEATURES[corridorId] ?? [];
+    if (showTerrainZone && osmLayers) {
+      const waters = osmLayers.CORRIDOR_WATER_FEATURES[corridorId] ?? [];
       waters.forEach((wf) => {
         if (wf.isPoly) {
           L.polygon(wf.coords, {
@@ -286,7 +369,7 @@ export const MapViewport: React.FC<MapViewportProps> = ({
             fillColor: '#38BDF8',
             fillOpacity: 0.35,
           })
-            .bindTooltip(wf.name)
+            .bindTooltip(() => buildSimpleTextNode(wf.name))
             .addTo(group);
         } else {
           L.polyline(wf.coords, {
@@ -294,7 +377,7 @@ export const MapViewport: React.FC<MapViewportProps> = ({
             weight: 2.5,
             opacity: 0.85,
           })
-            .bindTooltip(wf.name)
+            .bindTooltip(() => buildSimpleTextNode(wf.name))
             .addTo(group);
         }
       });
@@ -310,12 +393,9 @@ export const MapViewport: React.FC<MapViewportProps> = ({
         fillColor: color,
         fillOpacity: 0.9,
       });
-      marker.bindTooltip(
-        `<div style="font-size:11px;"><strong>${poi.name}</strong> (${poi.distanceKm.toFixed(
-          2
-        )} km)</div>`,
-        { direction: 'top' }
-      );
+      marker.bindTooltip(() => buildPoiTooltipNode(poi.name, poi.distanceKm), {
+        direction: 'top',
+      });
       marker.addTo(group);
     });
 
@@ -340,16 +420,16 @@ export const MapViewport: React.FC<MapViewportProps> = ({
       });
 
       poly.bindTooltip(
-        `<div style="font-size:11px;line-height:1.4;min-width:170px;">
-          <div style="font-weight:700;color:#18181B;">${parcel.name}</div>
-          <div style="color:#64625D;">${formatIndianNumber(
-            Math.round(metrics.areaSqYards)
-          )} sq. yd · ${parcel.shapeLabel}</div>
-          <div style="margin-top:3px;font-weight:700;color:${style.color};">${style.label}</div>
-          <div style="color:#18181B;">Safe Max: <b>${formatINR(
-            Math.round(baseResult.maxViablePricePerSqYd)
-          )}/sq. yd</b></div>
-        </div>`,
+        () =>
+          buildParcelTooltipNode({
+            title: parcel.name,
+            subtitle: `${formatIndianNumber(Math.round(metrics.areaSqYards))} sq. yd · ${
+              parcel.shapeLabel
+            }`,
+            verdictLabel: style.label,
+            verdictColor: style.color,
+            safeMaxText: `${formatINR(Math.round(baseResult.maxViablePricePerSqYd))}/sq. yd`,
+          }),
         { sticky: true }
       );
 
@@ -377,19 +457,16 @@ export const MapViewport: React.FC<MapViewportProps> = ({
       });
 
       customPoly.bindTooltip(
-        `<div style="font-size:11px;line-height:1.4;">
-          <div style="font-weight:700;color:#18181B;">Custom Drawn Plot</div>
-          <div style="color:#64625D;">${formatIndianNumber(
-            Math.round(customMetrics.areaSqYards)
-          )} sq. yd</div>
-          ${
-            customBaseScenario
-              ? `<div style="margin-top:2px;font-weight:700;color:${style.color};">Safe Max: ${formatINR(
-                  Math.round(customBaseScenario.maxViablePricePerSqYd)
-                )}/sq. yd</div>`
-              : ''
-          }
-        </div>`,
+        () =>
+          buildParcelTooltipNode({
+            title: 'Custom Drawn Plot',
+            subtitle: `${formatIndianNumber(Math.round(customMetrics.areaSqYards))} sq. yd`,
+            verdictLabel: customBaseScenario ? style.label : undefined,
+            verdictColor: customBaseScenario ? style.color : undefined,
+            safeMaxText: customBaseScenario
+              ? `${formatINR(Math.round(customBaseScenario.maxViablePricePerSqYd))}/sq. yd`
+              : undefined,
+          }),
         { sticky: true }
       );
 
@@ -411,6 +488,7 @@ export const MapViewport: React.FC<MapViewportProps> = ({
     customBaseScenario,
     showTerrainZone,
     pois,
+    osmLayers,
   ]);
 
   // Render live drawing preview (Polygon or Circle)

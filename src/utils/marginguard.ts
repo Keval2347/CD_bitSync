@@ -5,6 +5,59 @@ import type {
 } from '../types/terramargin';
 import { SQ_FT_PER_SQ_YD, formatCrores, formatINR, formatIndianNumber } from './formatters';
 
+export const MARGINGUARD_CONFIG = {
+  scenarios: {
+    optimistic: {
+      name: 'Optimistic' as const,
+      sellingPriceMultiplier: 1.07,
+      constructionCostMultiplier: 0.96,
+      extraSiteDevLakhs: 0,
+    },
+    base: {
+      name: 'Base' as const,
+      sellingPriceMultiplier: 1.0,
+      constructionCostMultiplier: 1.0,
+      extraSiteDevLakhs: 0,
+    },
+    downside: {
+      name: 'Downside' as const,
+      sellingPriceMultiplier: 0.93,
+      constructionCostMultiplier: 1.08,
+    },
+  },
+  verdict: {
+    overpricedNoGoCutoffPct: 25,
+    minMarginThresholdFactor: 0.45,
+  },
+  bounds: {
+    plotAreaSqYd: { min: 1, max: 5_000_000, fallback: 1000 },
+    askingPricePerSqYd: { min: 0, max: 2_000_000, fallback: 0 },
+    assumedFSI: { min: 0.1, max: 10, fallback: 2.7 },
+    saleableLoadingFactor: { min: 1.0, max: 1.6, fallback: 1.25 },
+    constructionCostPerSqFt: { min: 100, max: 50_000, fallback: 2100 },
+    expectedSellingPricePerSqFt: { min: 100, max: 200_000, fallback: 6000 },
+    siteDevAllowanceLakhs: { min: 0, max: 5_000, fallback: 0 },
+    approvalsPaidFsiPct: { min: 0, max: 100, fallback: 20 },
+    financeInterestPct: { min: 0, max: 100, fallback: 12 },
+    marketingAdminPct: { min: 0, max: 50, fallback: 5 },
+    landTransactionCostPct: { min: 0, max: 30, fallback: 6 },
+    targetProfitMarginPct: { min: 0, max: 90, fallback: 18 },
+    extraSiteDevLakhs: { min: 0, max: 5_000, fallback: 0 },
+  },
+} as const;
+
+export function clampFinite(
+  value: number,
+  min: number,
+  max: number,
+  fallback: number
+): number {
+  if (!Number.isFinite(value)) return fallback;
+  if (value < min) return min;
+  if (value > max) return max;
+  return value;
+}
+
 interface ScenarioModifiers {
   name: 'Optimistic' | 'Base' | 'Downside';
   sellingPriceMultiplier: number;
@@ -31,21 +84,89 @@ export function computeScenario(
   inputs: MarginGuardInputs,
   modifiers: ScenarioModifiers
 ): ScenarioResult {
-  const safePlotSqYd = Math.max(plotAreaSqYd, 1);
-  const fsi = Math.max(inputs.assumedFSI, 0.1);
-  const loadingFactor = Math.min(Math.max(inputs.saleableLoadingFactor, 1.0), 1.6);
+  const b = MARGINGUARD_CONFIG.bounds;
 
-  const sellingPricePerSqFt = Math.max(
-    inputs.expectedSellingPricePerSqFt * modifiers.sellingPriceMultiplier,
-    1
+  const safePlotSqYd = clampFinite(
+    plotAreaSqYd,
+    b.plotAreaSqYd.min,
+    b.plotAreaSqYd.max,
+    b.plotAreaSqYd.fallback
   );
-  const constructionCostPerSqFt = Math.max(
-    inputs.constructionCostPerSqFt * modifiers.constructionCostMultiplier,
-    1
+  const fsi = clampFinite(inputs.assumedFSI, b.assumedFSI.min, b.assumedFSI.max, b.assumedFSI.fallback);
+  const loadingFactor = clampFinite(
+    inputs.saleableLoadingFactor,
+    b.saleableLoadingFactor.min,
+    b.saleableLoadingFactor.max,
+    b.saleableLoadingFactor.fallback
   );
-  const siteDevAllowanceLakhs = Math.max(
-    inputs.siteDevAllowanceLakhs + modifiers.extraSiteDevLakhs,
-    0
+
+  const baseSellingRate = clampFinite(
+    inputs.expectedSellingPricePerSqFt,
+    b.expectedSellingPricePerSqFt.min,
+    b.expectedSellingPricePerSqFt.max,
+    b.expectedSellingPricePerSqFt.fallback
+  );
+  const baseConstCost = clampFinite(
+    inputs.constructionCostPerSqFt,
+    b.constructionCostPerSqFt.min,
+    b.constructionCostPerSqFt.max,
+    b.constructionCostPerSqFt.fallback
+  );
+  const baseSiteDev = clampFinite(
+    inputs.siteDevAllowanceLakhs,
+    b.siteDevAllowanceLakhs.min,
+    b.siteDevAllowanceLakhs.max,
+    b.siteDevAllowanceLakhs.fallback
+  );
+  const extraSiteDev = clampFinite(
+    modifiers.extraSiteDevLakhs,
+    b.extraSiteDevLakhs.min,
+    b.extraSiteDevLakhs.max,
+    b.extraSiteDevLakhs.fallback
+  );
+
+  const sellMult = clampFinite(modifiers.sellingPriceMultiplier, 0.1, 10, 1);
+  const constMult = clampFinite(modifiers.constructionCostMultiplier, 0.1, 10, 1);
+
+  const sellingPricePerSqFt = Math.max(baseSellingRate * sellMult, 1);
+  const constructionCostPerSqFt = Math.max(baseConstCost * constMult, 1);
+  const siteDevAllowanceLakhs = Math.max(baseSiteDev + extraSiteDev, 0);
+
+  const approvalsPct = clampFinite(
+    inputs.approvalsPaidFsiPct,
+    b.approvalsPaidFsiPct.min,
+    b.approvalsPaidFsiPct.max,
+    b.approvalsPaidFsiPct.fallback
+  );
+  const financePct = clampFinite(
+    inputs.financeInterestPct,
+    b.financeInterestPct.min,
+    b.financeInterestPct.max,
+    b.financeInterestPct.fallback
+  );
+  const marketingPct = clampFinite(
+    inputs.marketingAdminPct,
+    b.marketingAdminPct.min,
+    b.marketingAdminPct.max,
+    b.marketingAdminPct.fallback
+  );
+  const txnPct = clampFinite(
+    inputs.landTransactionCostPct,
+    b.landTransactionCostPct.min,
+    b.landTransactionCostPct.max,
+    b.landTransactionCostPct.fallback
+  );
+  const targetMarginPct = clampFinite(
+    inputs.targetProfitMarginPct,
+    b.targetProfitMarginPct.min,
+    b.targetProfitMarginPct.max,
+    b.targetProfitMarginPct.fallback
+  );
+  const asking = clampFinite(
+    inputs.askingPricePerSqYd,
+    b.askingPricePerSqYd.min,
+    b.askingPricePerSqYd.max,
+    b.askingPricePerSqYd.fallback
   );
 
   const grossBuiltUpSqFt = safePlotSqYd * SQ_FT_PER_SQ_YD * fsi;
@@ -54,17 +175,17 @@ export function computeScenario(
 
   const constructionTotal = grossBuiltUpSqFt * constructionCostPerSqFt;
   const siteDevTotal = siteDevAllowanceLakhs * 1e5;
-  const approvalsTotal = constructionTotal * (inputs.approvalsPaidFsiPct / 100);
-  const financeTotal = constructionTotal * (inputs.financeInterestPct / 100);
-  const marketingTotal = expectedRevenue * (inputs.marketingAdminPct / 100);
+  const approvalsTotal = constructionTotal * (approvalsPct / 100);
+  const financeTotal = constructionTotal * (financePct / 100);
+  const marketingTotal = expectedRevenue * (marketingPct / 100);
 
   const nonLandCost =
     constructionTotal + siteDevTotal + approvalsTotal + financeTotal + marketingTotal;
 
-  const T = Math.max(inputs.landTransactionCostPct, 0) / 100;
-  const M = Math.min(Math.max(inputs.targetProfitMarginPct, 0), 90) / 100;
+  const T = txnPct / 100;
+  const M = targetMarginPct / 100;
 
-  const landPurchasePrice = safePlotSqYd * Math.max(inputs.askingPricePerSqYd, 0);
+  const landPurchasePrice = safePlotSqYd * asking;
   const totalAcquisitionCost = landPurchasePrice * (1 + T);
   const totalProjectCost = nonLandCost + totalAcquisitionCost;
 
@@ -78,7 +199,6 @@ export function computeScenario(
   const maxViableLandPrice = Math.max(rawMaxViableLandPrice, 0);
   const maxViablePricePerSqYd = maxViableLandPrice / safePlotSqYd;
 
-  const asking = Math.max(inputs.askingPricePerSqYd, 0);
   const negotiationDeltaPerSqYd = asking - maxViablePricePerSqYd;
   const negotiationDeltaTotal = negotiationDeltaPerSqYd * safePlotSqYd;
 
@@ -92,7 +212,10 @@ export function computeScenario(
     verdict = 'NO-GO';
   } else if (asking <= maxViablePricePerSqYd) {
     verdict = 'GO';
-  } else if (overpricedPct > 25 || marginOnRevenuePct < inputs.targetProfitMarginPct * 0.45) {
+  } else if (
+    overpricedPct > MARGINGUARD_CONFIG.verdict.overpricedNoGoCutoffPct ||
+    marginOnRevenuePct < targetMarginPct * MARGINGUARD_CONFIG.verdict.minMarginThresholdFactor
+  ) {
     verdict = 'NO-GO';
   } else {
     verdict = 'NEGOTIATE';
@@ -136,24 +259,12 @@ export function computeAllScenarios(
   base: ScenarioResult;
   downside: ScenarioResult;
 } {
-  const optimistic = computeScenario(plotAreaSqYd, inputs, {
-    name: 'Optimistic',
-    sellingPriceMultiplier: 1.07,
-    constructionCostMultiplier: 0.96,
-    extraSiteDevLakhs: 0,
-  });
+  const { optimistic: optCfg, base: baseCfg, downside: downCfg } = MARGINGUARD_CONFIG.scenarios;
 
-  const base = computeScenario(plotAreaSqYd, inputs, {
-    name: 'Base',
-    sellingPriceMultiplier: 1.0,
-    constructionCostMultiplier: 1.0,
-    extraSiteDevLakhs: 0,
-  });
-
+  const optimistic = computeScenario(plotAreaSqYd, inputs, optCfg);
+  const base = computeScenario(plotAreaSqYd, inputs, baseCfg);
   const downside = computeScenario(plotAreaSqYd, inputs, {
-    name: 'Downside',
-    sellingPriceMultiplier: 0.93,
-    constructionCostMultiplier: 1.08,
+    ...downCfg,
     extraSiteDevLakhs: downsideExtraSiteDevLakhs,
   });
 
@@ -185,16 +296,30 @@ export function generateExecutiveSummary(params: {
     appliedDownsideAllowanceLakhs,
   } = params;
 
-  const builtUpDelta = (builtUp2026 - builtUp2020).toFixed(0);
+  const clampedTargetMargin = clampFinite(
+    targetMarginPct,
+    MARGINGUARD_CONFIG.bounds.targetProfitMarginPct.min,
+    MARGINGUARD_CONFIG.bounds.targetProfitMarginPct.max,
+    MARGINGUARD_CONFIG.bounds.targetProfitMarginPct.fallback
+  );
+  const builtUpDeltaPp = (builtUp2026 - builtUp2020).toFixed(1);
   const lines: string[] = [];
 
-  if (base.verdict === 'GO') {
+  if (base.maxViablePricePerSqYd <= 0) {
+    lines.push(
+      `Project not viable at any land price: Under current sale rate, construction cost, and ${clampedTargetMargin}% target margin assumptions, non-land project costs absorb available revenue even at ₹0 land cost.`
+    );
+  } else if (base.verdict === 'GO') {
     lines.push(
       `Pricing looks healthy: At ${formatINR(Math.round(askingPricePerSqYd))}/sq. yd, this ${formatIndianNumber(Math.round(plotAreaSqYd))} sq. yd plot in ${corridorName} sits below your safe ceiling of ${formatINR(Math.round(base.maxViablePricePerSqYd))}/sq. yd, leaving an expected ${base.marginOnRevenuePct.toFixed(1)}% profit (${formatCrores(base.projectedProfit)}).`
     );
+  } else if (base.verdict === 'NO-GO') {
+    lines.push(
+      `Walk away or re-underwrite: At ${formatINR(Math.round(askingPricePerSqYd))}/sq. yd, this ${formatIndianNumber(Math.round(plotAreaSqYd))} sq. yd plot in ${corridorName} exceeds your ${clampedTargetMargin}%-margin ceiling (${formatINR(Math.round(base.maxViablePricePerSqYd))}/sq. yd) by ${base.overpricedPct.toFixed(1)}%, compressing expected margin to ${base.marginOnRevenuePct.toFixed(1)}%.`
+    );
   } else {
     lines.push(
-      `Seller quote is above your target ceiling: At ${formatINR(Math.round(askingPricePerSqYd))}/sq. yd, this ${formatIndianNumber(Math.round(plotAreaSqYd))} sq. yd plot in ${corridorName} is ${base.overpricedPct.toFixed(1)}% over your ${targetMarginPct}%-profit limit (${formatINR(Math.round(base.maxViablePricePerSqYd))}/sq. yd). Negotiate a ${formatINR(Math.round(base.negotiationDeltaPerSqYd))}/sq. yd discount (${formatCrores(base.negotiationDeltaTotal)} total).`
+      `Seller quote is above your target ceiling: At ${formatINR(Math.round(askingPricePerSqYd))}/sq. yd, this ${formatIndianNumber(Math.round(plotAreaSqYd))} sq. yd plot in ${corridorName} is ${base.overpricedPct.toFixed(1)}% over your ${clampedTargetMargin}%-profit limit (${formatINR(Math.round(base.maxViablePricePerSqYd))}/sq. yd). Negotiate a ${formatINR(Math.round(base.negotiationDeltaPerSqYd))}/sq. yd discount (${formatCrores(base.negotiationDeltaTotal)} total).`
     );
   }
 
@@ -206,7 +331,7 @@ export function generateExecutiveSummary(params: {
       : 'Low coastal elevation and flat drainage require raised plinth and soil testing before committing.';
 
   lines.push(
-    `Area growth & land check: Built-up development around ${corridorName} expanded by +${builtUpDelta}% since 2020 (now ${builtUp2026.toFixed(0)}% built-up). ${landNote}`
+    `Area growth & land check: Built-up development around ${corridorName} expanded by +${builtUpDeltaPp} percentage points since 2020 (now ${builtUp2026.toFixed(1)}% built-up). ${landNote}`
   );
 
   lines.push(

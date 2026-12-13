@@ -115,7 +115,12 @@ export const AreaProofTab: React.FC<AreaProofTabProps> = ({ preset, pois }) => {
 
         {showSources && (
           <div className="border-t border-[#E5E2DC] p-3 space-y-2 text-[11px] text-[#64625D]">
-            <div className="font-semibold text-[#18181B]">Dataset Cached: Dec 2026</div>
+            <div className="font-semibold text-[#18181B]">Static Snapshot Dates (Data-as-of)</div>
+            <ul className="space-y-0.5 text-[10px]">
+              <li>• Parcel Boundaries &amp; POIs (OSM /api/0.6): Dec 2026</li>
+              <li>• Built-Up Land-Cover History (Dynamic World 10m): 2020–Dec 2026</li>
+              <li>• Terrain &amp; Drainage Elevations (Copernicus DEM via Open-Meteo): Dec 2026</li>
+            </ul>
             {preset.evidenceReceipts.map((r) => (
               <div key={r.id} className="border-t border-[#E5E2DC]/60 pt-1.5">
                 <div className="font-medium text-[#18181B]">
@@ -125,8 +130,9 @@ export const AreaProofTab: React.FC<AreaProofTabProps> = ({ preset, pois }) => {
               </div>
             ))}
             <div className="rounded-lg bg-[#F7F6F2] p-2 text-[10px] leading-relaxed">
-              Day-1 pre-acquisition screening only. Verify legal title, AUDA/AMC TP-scheme &amp;
-              FSI, DGPS survey, and soil testing before land commitment.
+              Indicative estimates only, based on static snapshot data (OSM &amp; Copernicus DEM
+              Dec 2026; Dynamic World 2020–Dec 2026). Not financial, legal or valuation advice.
+              Verify title, zoning, GDCR and RERA compliance independently.
             </div>
           </div>
         )}

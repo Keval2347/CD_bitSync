@@ -101,12 +101,16 @@ export const DealProfitTab: React.FC<DealProfitTabProps> = ({
                 max={500}
                 step={5}
                 value={bufferInputLakhs}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const parsed = Number(e.target.value);
+                  const clamped = Number.isFinite(parsed)
+                    ? Math.min(500, Math.max(0, parsed))
+                    : 0;
                   setBufferOverride({
                     forSuggested: suggestedTerrainAllowanceLakhs,
-                    value: Math.max(0, Number(e.target.value) || 0),
-                  })
-                }
+                    value: clamped,
+                  });
+                }}
                 className="w-12 text-xs font-semibold text-[#18181B] tabular-nums focus:outline-none"
               />
               <span className="text-[11px] text-[#64625D] ml-1">Lakh</span>
@@ -142,9 +146,11 @@ export const DealProfitTab: React.FC<DealProfitTabProps> = ({
             max={12000}
             step={100}
             value={inputs.expectedSellingPricePerSqFt}
-            onChange={(e) =>
-              onChangeInputs({ expectedSellingPricePerSqFt: Number(e.target.value) })
-            }
+            onChange={(e) => {
+              const parsed = Number(e.target.value);
+              const clamped = Number.isFinite(parsed) ? Math.min(12000, Math.max(2500, parsed)) : 2500;
+              onChangeInputs({ expectedSellingPricePerSqFt: clamped });
+            }}
             className="w-full accent-[#18181B]"
           />
         </div>
@@ -162,9 +168,11 @@ export const DealProfitTab: React.FC<DealProfitTabProps> = ({
             max={4500}
             step={50}
             value={inputs.constructionCostPerSqFt}
-            onChange={(e) =>
-              onChangeInputs({ constructionCostPerSqFt: Number(e.target.value) })
-            }
+            onChange={(e) => {
+              const parsed = Number(e.target.value);
+              const clamped = Number.isFinite(parsed) ? Math.min(4500, Math.max(1200, parsed)) : 1200;
+              onChangeInputs({ constructionCostPerSqFt: clamped });
+            }}
             className="w-full accent-[#18181B]"
           />
         </div>
@@ -182,9 +190,11 @@ export const DealProfitTab: React.FC<DealProfitTabProps> = ({
             max={35}
             step={1}
             value={inputs.targetProfitMarginPct}
-            onChange={(e) =>
-              onChangeInputs({ targetProfitMarginPct: Number(e.target.value) })
-            }
+            onChange={(e) => {
+              const parsed = Number(e.target.value);
+              const clamped = Number.isFinite(parsed) ? Math.min(35, Math.max(10, parsed)) : 10;
+              onChangeInputs({ targetProfitMarginPct: clamped });
+            }}
             className="w-full accent-[#18181B]"
           />
         </div>
@@ -202,7 +212,11 @@ export const DealProfitTab: React.FC<DealProfitTabProps> = ({
             max={4.0}
             step={0.1}
             value={inputs.assumedFSI}
-            onChange={(e) => onChangeInputs({ assumedFSI: Number(e.target.value) })}
+            onChange={(e) => {
+              const parsed = Number(e.target.value);
+              const clamped = Number.isFinite(parsed) ? Math.min(4.0, Math.max(1.8, parsed)) : 1.8;
+              onChangeInputs({ assumedFSI: clamped });
+            }}
             className="w-full accent-[#18181B]"
           />
         </div>

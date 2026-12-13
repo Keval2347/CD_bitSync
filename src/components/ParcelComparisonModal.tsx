@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Printer, X } from 'lucide-react';
-import { AHMEDABAD_CORRIDORS } from '../data/ahmedabadCorridors';
-import type { CorridorId, ParcelCandidate } from '../types/terramargin';
+import type { CorridorId, CorridorPreset, ParcelCandidate } from '../types/terramargin';
 import { computePolygonMetrics } from '../utils/geospatial';
 import { computeAllScenarios } from '../utils/marginguard';
 import { formatCrores, formatINR, formatIndianNumber } from '../utils/formatters';
 
 interface ParcelComparisonModalProps {
+  corridors: CorridorPreset[];
   initialPlotAId: string;
   initialPlotBId: string;
   onClose: () => void;
@@ -14,14 +14,15 @@ interface ParcelComparisonModalProps {
 }
 
 export const ParcelComparisonModal: React.FC<ParcelComparisonModalProps> = ({
+  corridors,
   initialPlotAId,
   initialPlotBId,
   onClose,
   onSelectPlotOnMap,
 }) => {
   const allParcels = useMemo<ParcelCandidate[]>(
-    () => AHMEDABAD_CORRIDORS.flatMap((c) => c.parcels),
-    []
+    () => corridors.flatMap((c) => c.parcels),
+    [corridors]
   );
 
   const [plotAId, setPlotAId] = useState<string>(initialPlotAId);
@@ -31,7 +32,7 @@ export const ParcelComparisonModal: React.FC<ParcelComparisonModalProps> = ({
   const parcelB = allParcels.find((p) => p.id === plotBId) ?? allParcels[6] ?? allParcels[1];
 
   const evalPlot = (parcel: ParcelCandidate) => {
-    const corridor = AHMEDABAD_CORRIDORS.find((c) => c.id === parcel.corridorId)!;
+    const corridor = corridors.find((c) => c.id === parcel.corridorId)!;
     const metrics = computePolygonMetrics(parcel.polygon);
     const scenarios = computeAllScenarios(
       metrics.areaSqYards,
@@ -244,6 +245,12 @@ export const ParcelComparisonModal: React.FC<ParcelComparisonModalProps> = ({
             Open {evalB.parcel.name}
           </button>
         </div>
+
+        <p className="mt-4 border-t border-[#E5E2DC] pt-3 text-[10px] leading-relaxed text-[#64625D]">
+          Indicative estimates only, based on static snapshot data (OSM &amp; Copernicus DEM: Dec
+          2026; Dynamic World: 2020–Dec 2026). Not financial, legal or valuation advice. Verify
+          title, zoning, GDCR and RERA compliance independently.
+        </p>
       </div>
     </div>
   );

@@ -129,8 +129,12 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = ({
                 value={Math.round(inputs.askingPricePerSqYd)}
                 onChange={(e) => {
                   const raw = e.target.value;
+                  const parsed = raw === '' ? 0 : Number(raw);
+                  const clamped = Number.isFinite(parsed)
+                    ? Math.min(2_000_000, Math.max(0, parsed))
+                    : 0;
                   onChangeInputs({
-                    askingPricePerSqYd: raw === '' ? 0 : Math.max(0, Number(raw)),
+                    askingPricePerSqYd: clamped,
                   });
                 }}
                 className="mt-0.5 w-full bg-transparent text-sm font-bold text-[#18181B] tabular-nums focus:outline-none"
@@ -155,7 +159,11 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = ({
 
           {/* 1-Line Plain-English Negotiation Advice */}
           <p className="mt-2 text-[11px] leading-snug text-[#18181B]">
-            {base.verdict === 'GO' ? (
+            {base.maxViablePricePerSqYd <= 0 ? (
+              <span className="font-semibold text-[#991B1B]">
+                Not viable at any land price under current sale rate &amp; cost assumptions.
+              </span>
+            ) : base.verdict === 'GO' ? (
               <>
                 <strong className="text-[#166534] tabular-nums">
                   {formatINR(Math.round(Math.abs(base.negotiationDeltaPerSqYd)))}/sq. yd cushion
@@ -221,6 +229,13 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = ({
           ) : (
             <AreaProofTab preset={preset} pois={pois} />
           )}
+
+          {/* Visible Screening Disclaimer & Data-As-Of Note */}
+          <div className="mt-3.5 rounded-xl border border-[#E5E2DC] bg-white px-3 py-2.5 text-[10px] leading-relaxed text-[#64625D]">
+            Indicative estimates only, based on static snapshot data (OSM &amp; Copernicus DEM: Dec
+            2026; Dynamic World: 2020–Dec 2026). Not financial, legal or valuation advice. Verify
+            title, zoning, GDCR and RERA compliance independently.
+          </div>
         </div>
       </aside>
     </>
